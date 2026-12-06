@@ -4,6 +4,31 @@ A simple Retrieval-Augmented Generation (RAG) application. You upload PDF docume
 
 If the answer is not in the documents, the assistant says it does not know instead of inventing one.
 
+## Use case
+
+**Technical Documentation Assistant** for the Financial AI Assistant system.
+
+- **Problem:** The design of the Financial AI Assistant is described in an architecture document. Developers need quick answers about how a message moves through the system, which service is responsible for what, and which rules must be followed. Reading the whole document for every question is slow.
+- **Intended users:** Developers who build or maintain the Financial AI Assistant, and new team members who are learning how it works.
+- **What the assistant does:** It answers questions about the system using only the architecture document, and names the source file with every answer.
+
+Example questions:
+
+- What does the Main Backend do when it receives a user message?
+- What is Redis used for in this system?
+- Which IDs does the Main Backend send to the AI Service?
+- Is the AI Service allowed to access the database directly?
+
+## Source documents
+
+The knowledge base is stored in the [documents/](documents/) folder.
+
+| File | Content |
+| --- | --- |
+| `Financial AI Assistant — Message Flow & Service Responsibilities V2.pdf` | The message flow from the user to the final answer, the responsibilities of each service, the approved tools, and the rules for opening an old conversation |
+
+The test questions and the answers the assistant gave are recorded in [TESTING.md](TESTING.md).
+
 ## How it works
 
 **Uploading a document**
@@ -37,6 +62,7 @@ The provider is chosen with the `AI_PROVIDER` setting. Both embedding models pro
 ## Project structure
 
 ```
+documents/               The PDF files used as the knowledge base
 src/
   ingest.ts              Server entry point and the upload endpoint
   chat.ts                The question endpoint and the system prompt
@@ -45,6 +71,8 @@ src/
     gemini.ts            Gemini embedding and answer calls
     openai-provider.ts   OpenAI embedding and answer calls
     Client.ts            Supabase client: store, delete, and search chunks
+README.md                This file
+TESTING.md               Test cases and results
 ```
 
 ## Setup
@@ -130,7 +158,8 @@ The server starts on `http://localhost:3000`. Use `npm run dev` to restart autom
 `POST /ingest` with the PDF in a form field named `file`.
 
 ```bash
-curl -X POST http://localhost:3000/ingest -F "file=@./my-document.pdf"
+curl -X POST http://localhost:3000/ingest \
+  -F "file=@./documents/Financial AI Assistant — Message Flow & Service Responsibilities V2.pdf"
 ```
 
 Response:
