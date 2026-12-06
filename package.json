@@ -5,8 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "ingest": "tsx src/ingest.ts",
-    "chat": "tsx src/chat.ts"
+    "start": "tsx src/ingest.ts",
+    "dev": "tsx watch src/ingest.ts",
+    "ingest": "tsx src/ingest.ts"
   },
   "keywords": [],
   "author": "",

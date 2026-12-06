@@ -11,7 +11,11 @@ export async function geminiEmbeddings(input: string | string[]): Promise<number
   const response = await ai.models.embedContent({
     model: EMBED_MODEL,
     contents: input,
-    config: { outputDimensionality: 1536 },
+    config: {
+      outputDimensionality: 1536,
+      // Arrays are document chunks being ingested; a single string is a user question
+      taskType: Array.isArray(input) ? "RETRIEVAL_DOCUMENT" : "RETRIEVAL_QUERY",
+    },
   });
 
   const embeddings = response.embeddings ?? [];

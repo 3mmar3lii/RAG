@@ -1,5 +1,5 @@
 import "dotenv/config";
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
@@ -9,11 +9,16 @@ import { UserQuery } from "./chat";
 
 const CHUNK_SIZE = 2000;
 const CHUNK_OVERLAP = 200;
+const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.use(express.json());
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_SIZE },
+});
 
 async function IngestFunction(req: Request, res: Response) {
   try {
@@ -21,9 +26,21 @@ async function IngestFunction(req: Request, res: Response) {
       return res.status(400).json({ ok: false, msg: "Client must first upload a file." });
     }
 
+    const source = String(req.file.originalname);
+    const isPdf =
+      req.file.mimetype === "application/pdf" || source.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      return res.status(400).json({ ok: false, msg: "Only PDF files are supported." });
+    }
+
     // Extract text from PDF
     const parser = new PDFParse({ data: req.file.buffer });
-    const { text } = await parser.getText();
+    let text: string;
+    try {
+      ({ text } = await parser.getText());
+    } finally {
+      await parser.destroy();
+    }
     if (!text.trim()) {
       return res.status(400).json({ ok: false, msg: "File must contain readable text data." });
     }
@@ -33,14 +50,10 @@ async function IngestFunction(req: Request, res: Response) {
       chunkSize: CHUNK_SIZE,
       chunkOverlap: CHUNK_OVERLAP,
     });
-    const chunks = await splitter.splitText(text);
-    const source = String(req.file.originalname);
+    const chunks = (await splitter.splitText(text)).filter((c) => c.trim());
 
-    // Delete old records & generate new embeddings concurrently
-    const [, embeded] = await Promise.all([
-      DeleteBySource(source),
-      getEmbeddings(chunks),
-    ]);
+    // Embed first: if this fails, the previously stored version of the file is untouched
+    const embeded = await getEmbeddings(chunks);
 
     const rows = chunks.map((r, idx) => ({
       content: r,
@@ -48,7 +61,8 @@ async function IngestFunction(req: Request, res: Response) {
       embedding: embeded[idx],
     }));
 
-    // Store chunks in database
+    // Replace the old records for this file with the new chunks
+    await DeleteBySource(source);
     await StoreChunks(rows);
 
     return res.status(200).json({
@@ -65,6 +79,22 @@ async function IngestFunction(req: Request, res: Response) {
 app.post("/ingest", upload.single("file"), IngestFunction);
 app.post("/chat", UserQuery);
 
-app.listen(3000, () => {
-  console.log("Server is running on port 3000");
+// Bad uploads (too large, wrong field name) and malformed JSON bodies end up here
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    const msg =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "File is too large (max 20 MB)."
+        : 'Upload failed. Send the PDF in a form field named "file".';
+    return res.status(400).json({ ok: false, msg });
+  }
+  if (err?.type === "entity.parse.failed") {
+    return res.status(400).json({ ok: false, msg: "Request body is not valid JSON." });
+  }
+  console.error("Unhandled error:", err);
+  return res.status(500).json({ ok: false, msg: "Server error." });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
 });

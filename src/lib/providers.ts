@@ -3,6 +3,9 @@ import { openaiEmbeddings, openaiAnswer } from "./openai-provider";
 
 type Provider = "gemini" | "openai";
 
+// Both providers cap how many texts one embedding request may carry
+const EMBED_BATCH_SIZE = 100;
+
 function getProvider(): Provider {
   const val = (process.env.AI_PROVIDER ?? "gemini").toLowerCase();
   if (val !== "gemini" && val !== "openai") {
@@ -15,10 +18,20 @@ function getProvider(): Provider {
 export async function getEmbeddings(input: string): Promise<number[]>;
 export async function getEmbeddings(input: string[]): Promise<number[][]>;
 export async function getEmbeddings(input: string | string[]): Promise<number[] | number[][]> {
-  const provider = getProvider();
-  return provider === "openai"
-    ? openaiEmbeddings(input)
-    : geminiEmbeddings(input);
+  const embed = getProvider() === "openai" ? openaiEmbeddings : geminiEmbeddings;
+
+  if (!Array.isArray(input)) return embed(input);
+
+  const all: number[][] = [];
+  for (let i = 0; i < input.length; i += EMBED_BATCH_SIZE) {
+    const batch = input.slice(i, i + EMBED_BATCH_SIZE);
+    const vectors = (await embed(batch)) as number[][];
+    if (vectors.length !== batch.length) {
+      throw new Error(`Expected ${batch.length} embeddings, got ${vectors.length}`);
+    }
+    all.push(...vectors);
+  }
+  return all;
 }
 
 export async function getFinalAnswer({
